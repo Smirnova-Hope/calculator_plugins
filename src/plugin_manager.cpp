@@ -4,10 +4,17 @@
 #include <iostream>
 #include <stdexcept>
 
-void LibraryCloser::operator()(HMODULE hDll) const {
-    if (hDll) {
-        FreeLibrary(hDll);
-    }
+#ifndef _WIN32
+    #include <dlfcn.h>
+#endif
+
+void LibraryCloser::operator()(LibHandle hDll) const {
+    if (!hDll) return;
+#ifdef _WIN32
+    FreeLibrary(hDll);
+#else
+    dlclose(hDll);
+#endif
 }
 
 void PluginManager::loadPlugins(const std::string& pluginDir,
@@ -23,45 +30,64 @@ void PluginManager::loadPlugins(const std::string& pluginDir,
     }
 
     for (const auto& entry : fs::directory_iterator(pluginDir)) {
-        if (entry.path().extension() == ".dll") {
-            HMODULE rawHandle = LoadLibraryW(entry.path().wstring().c_str());
-            if (!rawHandle) {
-                std::cerr << "Failed to load library: " << entry.path().filename() << "\n";
-                continue;
-            }
-            SafeLibraryPtr hDll(rawHandle);
+        std::string ext = entry.path().extension().string();
+        
+#ifdef _WIN32
+        if (ext != ".dll") continue;
+#else
+        if (ext != ".so" && ext != ".dylib") continue;
+#endif
 
-            auto getPlugin = reinterpret_cast<GetPluginFunc>(GetProcAddress(hDll.get(), "GetPlugin"));
-            if (!getPlugin) {
-                std::cerr << "Error: 'GetPlugin' not found in " << entry.path().filename() << "\n";
-                continue;
-            }
+        LibHandle rawHandle = nullptr;
+        GetPluginFunc getPlugin = nullptr;
 
-            const Plugin* plugin = getPlugin();
-            if (!plugin || !plugin->name || !plugin->func || plugin->version != 1) {
-                std::cerr << "Error: Invalid plugin structure in " << entry.path().filename() << "\n";
-                continue;
-            }
-
-            std::string funcName(plugin->name);
-            MathFunc rawFunc = plugin->func;
-
-            registerCallback(funcName, [rawFunc, funcName](double x) -> double {
-                double result = 0.0;
-                try {
-                    int status = rawFunc(x, &result);
-                    if (status != 0) {
-                        throw std::runtime_error("Plugin error code: " + std::to_string(status));
-                    }
-                }
-                catch (...) {
-                    throw std::runtime_error("Unhandled exception inside plugin: " + funcName);
-                }
-                return result;
-                });
-
-            std::cout << "[Loaded plugin] Function '" << funcName << "' from " << entry.path().filename().string() << "\n";
-            handles.push_back(std::move(hDll));
+#ifdef _WIN32
+        rawHandle = LoadLibraryW(entry.path().wstring().c_str());
+        if (!rawHandle) {
+            std::cerr << "Failed to load library: " << entry.path().filename() << "\n";
+            continue;
         }
+        getPlugin = reinterpret_cast<GetPluginFunc>(GetProcAddress(rawHandle, "GetPlugin"));
+#else
+        rawHandle = dlopen(entry.path().c_str(), RTLD_LAZY);
+        if (!rawHandle) {
+            std::cerr << "Failed to load library: " << dlerror() << "\n";
+            continue;
+        }
+        getPlugin = reinterpret_cast<GetPluginFunc>(dlsym(rawHandle, "GetPlugin"));
+#endif
+
+        SafeLibraryPtr hDll(rawHandle);
+
+        if (!getPlugin) {
+            std::cerr << "Error: 'GetPlugin' not found in " << entry.path().filename() << "\n";
+            continue;
+        }
+
+        const Plugin* plugin = getPlugin();
+        if (!plugin || !plugin->name || !plugin->func || plugin->version != 1) {
+            std::cerr << "Error: Invalid plugin structure in " << entry.path().filename() << "\n";
+            continue;
+        }
+
+        std::string funcName(plugin->name);
+        MathFunc rawFunc = plugin->func;
+
+        registerCallback(funcName, [rawFunc, funcName](double x) -> double {
+            double result = 0.0;
+            try {
+                int status = rawFunc(x, &result);
+                if (status != 0) {
+                    throw std::runtime_error("Plugin error code: " + std::to_string(status));
+                }
+            }
+            catch (...) {
+                throw std::runtime_error("Unhandled exception inside plugin: " + funcName);
+            }
+            return result;
+        });
+
+        std::cout << "[Loaded plugin] Function '" << funcName << "' from " << entry.path().filename().string() << "\n";
+        handles.push_back(std::move(hDll));
     }
 }
