@@ -31,7 +31,13 @@ foreach(PLUGIN_SRC ${PLUGIN_SOURCES})
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins" # Для Windows (.dll)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins" # Для Linux (.so) 
     )
-  
+    if (WIN32)
+        add_custom_command(TARGET ${PLUGIN_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:calc>/plugins"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${PLUGIN_NAME}>" "$<TARGET_FILE_DIR:calc>/plugins"
+        )
+    endif()
+    
     if (NOT WIN32)
         target_compile_options(${PLUGIN_NAME} PRIVATE -fvisibility=hidden)
     endif()
