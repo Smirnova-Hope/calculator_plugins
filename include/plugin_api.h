@@ -12,7 +12,7 @@ struct Plugin {
 using GetPluginFunc = const Plugin* (*)();
 
 #ifdef _WIN32
-#define PLUGIN_EXPORT extern "C" __declspec(dllexport)
+    #define PLUGIN_EXPORT extern "C" __declspec(dllexport)
 #else
-#define PLUGIN_EXPORT extern "C"
+    #define PLUGIN_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
