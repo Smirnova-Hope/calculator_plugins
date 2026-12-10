@@ -75,15 +75,19 @@ void PluginManager::loadPlugins(const std::string& pluginDir,
 
         registerCallback(funcName, [rawFunc, funcName](double x) -> double {
             double result = 0.0;
+            int status = 0;
+            
             try {
-                int status = rawFunc(x, &result);
-                if (status != 0) {
-                    throw std::runtime_error("Plugin error code: " + std::to_string(status));
-                }
+                status = rawFunc(x, &result);
             }
             catch (...) {
                 throw std::runtime_error("Unhandled exception inside plugin: " + funcName);
             }
+
+            if (status != 0) {
+                throw std::runtime_error("Plugin error code: " + std::to_string(status));
+            }
+            
             return result;
         });
 
