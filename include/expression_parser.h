@@ -2,13 +2,13 @@
 #include <string>
 #include <map>
 #include <functional>
-
-using MathFunction = std::function<double(double)>;
+#include "plugin_api.h" 
 
 class Calculator {
 private:
     std::string input;
     std::size_t pos = 0;
+
     std::map<std::string, MathFunction> functions;
 
     std::string parseIdentifier();
